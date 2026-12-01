@@ -1,10 +1,11 @@
-/* ps2_audio.c: JFAudioLib's PCM driver on maxsdk's stream (mx/snd.h, mxsnd),
-   and its music on maxsdk's MIDI player (mx/midi.h: on the IOP, not
-   JFAudioLib's sequencer; the bank gm.bnk in the game's directory, made by
-   maxsdk's tools/sf2bank).
-   The mixer fills one division of its buffer per call of its callback; there
-   are no threads, so ps2_audio_pump (from handleevents) calls it as long as
-   the stream has room for a division. */
+/* ps2_audio.c: JFAudioLib's driver for the PS2. The music on maxsdk's MIDI
+   player (mx/midi.h: on the IOP, not JFAudioLib's sequencer; the bank gm.bnk
+   on the game's search path, next to the program or the GRP, made by
+   maxsdk's tools/sf2bank). The sound effects are ps2_fx.c's, on the SPU2's
+   voices; ps2_audio_pump (from handleevents, once a frame) tells the game of
+   those that ended. The PCM driver JFAudioLib's driver table names (a mixer
+   into maxsdk's stream, filled from ps2_audio_pump) is left for a mixer:
+   fx_man.c, which used it, is not built. */
 
 #include <mx/debug.h>
 #include <mx/midi.h>
@@ -41,21 +42,26 @@ void PS2Drv_PCM_Unlock(void) {}
 
 static void *bank;
 
+/* JFBuild's files (cache1d.h): the game's search path, the GRP's directory
+   (-data) and the program's */
+int kopen4load(const char *filename, char searchfirst);
+int kread(int handle, void *buffer, int leng);
+int kfilelength(int handle);
+void kclose(int handle);
+
 int PS2Drv_Music_Init(void) {
   PS2Drv_Music_Shutdown();
-  FILE *fp = fopen("gm.bnk", "rb");
-  if (!fp || mx_snd_init() < 0) {
-    if (fp)
-      fclose(fp);
+  int fd = kopen4load("gm.bnk", 0);
+  if (fd < 0 || mx_snd_init() < 0) {
+    if (fd >= 0)
+      kclose(fd);
     mx_printf("ps2: no gm.bnk, no music\n");
     return -1;
   }
-  fseek(fp, 0, SEEK_END);
-  long size = ftell(fp);
-  fseek(fp, 0, SEEK_SET);
+  int size = kfilelength(fd);
   bank = size > 0 ? malloc((size_t)size) : 0; /* in use while loaded (VM: paged out) */
-  int ok = bank && fread(bank, 1, (size_t)size, fp) == (size_t)size && mx_midi_load(bank, (u32)size) == 0;
-  fclose(fp);
+  int ok = bank && kread(fd, bank, size) == size && mx_midi_load(bank, (u32)size) == 0;
+  kclose(fd);
   if (!ok) {
     free(bank);
     bank = 0;
@@ -71,10 +77,18 @@ void PS2Drv_Music_Shutdown(void) {
     bank = 0;
   }
 }
+void ps2_fx_spu_free(void);
+void ps2_fx_pump(void);
+
 int PS2Drv_Music_Play(const void *song, unsigned int length, int loop) {
   if (!bank)
     return 0; /* no music is not an error */
-  if (mx_midi_song(song, length) < 0 || mx_midi_play(loop) < 0) {
+  int r = mx_midi_song(song, length);
+  if (r == -2) { /* SPU RAM full: the sound effects not playing leave it */
+    ps2_fx_spu_free();
+    r = mx_midi_song(song, length);
+  }
+  if (r < 0 || mx_midi_play(loop) < 0) {
     mx_printf("ps2: a song of %u bytes is not played\n", length);
     return -1;
   }
@@ -95,6 +109,7 @@ void PS2Drv_Music_Volume(int volume) { /* 0 .. 255 */
 int PS2Drv_Music_Playing(void) { return bank && mx_midi_playing(); }
 
 void ps2_audio_pump(void) {
+  ps2_fx_pump();
   mx_snd_commit(); /* also takes the sound back after Home, the music with it */
   if (!playing)
     return;

@@ -55,8 +55,8 @@ ENGINE   := a-c asmprot baselayer cache1d compat crc32 defs engine kplib mmulti_
 GAME     := game actors gamedef global menues player premap sector rts config osdfuncs osdcmds \
             grpscan sounds version
 MACT     := util_lib file_lib control keyboard mouse mathutil scriplib animlib
-AUDIO    := asssys cd drivers driver_nosound fx_man midi mix mixst multivoc music pitch
-PS2SRC   := ps2_layer ps2_gl ps2_posix ps2_audio ps2_softfp
+AUDIO    := asssys cd drivers driver_nosound midi music pitch
+PS2SRC   := ps2_layer ps2_gl ps2_posix ps2_audio ps2_fx ps2_softfp
 
 OBJS     := $(patsubst %,$(OUT)/jb/%.o,$(ENGINE)) $(patsubst %,$(OUT)/game/%.o,$(GAME)) \
             $(patsubst %,$(OUT)/mact/%.o,$(MACT)) $(patsubst %,$(OUT)/audio/%.o,$(AUDIO)) \
@@ -103,13 +103,14 @@ $(OUT)/duke3d.elf: $(OBJS) $(MXGL_OBJS) $(HLSL_OBJS) $(MX_LIB) $(MX_CRT0) $(MX_L
 	$(call link,$@,-z muldefs --defsym=__mx_stack_size=0x100000 $(MX_CRT0) $(OBJS) $(MXGL_OBJS) $(HLSL_OBJS) $(LIBC_LIBS))
 
 # The store's package (ps2max32/store docs/index-format.md, "The package"):
-# duke3d/ with the program and its game.ini (ps2/game.ini: the GRP in
-# PS2MAX/DATA/duke3d), no game data. The CI releases it on a tag v*
+# duke3d/ with the program, its game.ini (ps2/game.ini: the GRP in
+# PS2MAX/DATA/duke3d) and the music's instruments (gm.bnk), no game data.
+# The CI releases it on a tag v*
 package: $(OUT)/duke3d-ps2max.zip
-$(OUT)/duke3d-ps2max.zip: $(OUT)/duke3d.elf $(HERE)/ps2/game.ini
+$(OUT)/duke3d-ps2max.zip: $(OUT)/duke3d.elf $(HERE)/ps2/game.ini $(OUT)/gm.bnk
 	rm -rf $(OUT)/pkg && mkdir -p $(OUT)/pkg/duke3d
 	$(LLVM)/llvm-strip -o $(OUT)/pkg/duke3d/duke3d.elf $(OUT)/duke3d.elf
-	cp $(HERE)/ps2/game.ini $(OUT)/pkg/duke3d/
+	cp $(HERE)/ps2/game.ini $(OUT)/gm.bnk $(OUT)/pkg/duke3d/
 	cd $(OUT)/pkg && python3 -c 'import sys, os, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); [z.write(os.path.join(d, f)) for d, _, fs in sorted(os.walk(sys.argv[2])) for f in sorted(fs)]; z.close()' $@ duke3d
 
 $(PICOLIBC_A):

@@ -624,9 +624,8 @@ int32 CONFIG_ReadSetup( void )
     if (ScreenBPP < 8) ScreenBPP = 8;
 #ifdef __PS2__
     ScreenWidth = 640; ScreenHeight = 448; ScreenBPP = 32; ScreenMode = 1;
-    // the resolution is not kept: a TV without 1080i would show nothing
-    SCRIPT_GetNumber( scripthandle, "Screen Setup", "PS2BeamRacing", &ps2_vid_beam);
-    SCRIPT_GetNumber( scripthandle, "Screen Setup", "PS2Colour24", &ps2_vid_rgb24);
+    // the mode by name: one MXOS does not allow (another TV) is the system's
+    SCRIPT_GetString( scripthandle, "Screen Setup", "PS2VideoMode", ps2_vid_mode, sizeof(ps2_vid_mode));
     SCRIPT_GetNumber( scripthandle, "Screen Setup", "PS2TexQuality", &ps2_tex_quality);
     SCRIPT_GetNumber( scripthandle, "Screen Setup", "PS2TexVramHigh", &ps2_tex_limits[0]);
     SCRIPT_GetNumber( scripthandle, "Screen Setup", "PS2TexVramLow", &ps2_tex_limits[1]);
@@ -732,8 +731,7 @@ void CONFIG_WriteSetup( void )
     SCRIPT_PutNumber( scripthandle, "Screen Setup", "ScreenDisplay",ScreenDisplay,false,false);
     SCRIPT_PutNumber( scripthandle, "Screen Setup", "ScreenBPP",ScreenBPP,false,false);
 #ifdef __PS2__
-    SCRIPT_PutNumber( scripthandle, "Screen Setup", "PS2BeamRacing",ps2_vid_beam,false,false);
-    SCRIPT_PutNumber( scripthandle, "Screen Setup", "PS2Colour24",ps2_vid_rgb24,false,false);
+    SCRIPT_PutString( scripthandle, "Screen Setup", "PS2VideoMode",ps2_vid_mode);
     SCRIPT_PutNumber( scripthandle, "Screen Setup", "PS2TexQuality",ps2_tex_quality,false,false);
     SCRIPT_PutNumber( scripthandle, "Screen Setup", "PS2TexVramHigh",ps2_tex_limits[0],false,false);
     SCRIPT_PutNumber( scripthandle, "Screen Setup", "PS2TexVramLow",ps2_tex_limits[1],false,false);

@@ -1,6 +1,6 @@
 # The commits of the ps2max repos this one builds with, for the CI
 # (ps2max32/docker: scripts/fetch-deps.sh). Written by scripts/deps.sh of
 # ps2max32/docker from a ps2max tree: the ones it was built and tested with.
-LLVM_REF=79c8011122d08111b4b934a6d09df0247c17998b
-MAXSDK_REF=8dd726f7ed32345383dc1c224cbe1bc390bec424
-LIBGL_REF=13e9dbbb148fbd9292799a069ba272e671d0cc59
+LLVM_REF=87f0d10b345a566de00d73a92e88f916cd682da8
+MAXSDK_REF=dcd7f3e518b70fbe99667deeb774e1d0c2a3a342
+LIBGL_REF=74c10cb58eee08211ceabfb7dc9b2f11998ed145

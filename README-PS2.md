@@ -12,8 +12,8 @@ make run                             copies DUKE3D.GRP (DUKEDATA) and gm.bnk to 
                                      and runs it in PCSX2 (in VM: through the kernel's EMU build)
 ```
 
-The picture is the TV's mode, NTSC 640 x 448 or PAL 640 x 512 by the console's region, or
-1080i; see "Video modes". It takes one frame a field: the program waits for the field
+The picture is the system's video mode (MXOS's `video.mode`), or one the user chose of the
+modes MXOS allows on this TV; see "Video modes". It takes one frame a field: the program waits for the field
 (`mx_frame_vsync(1)`), so 60 (PAL 50) is the most it shows and a frame over a field's time
 costs a field.
 
@@ -29,23 +29,20 @@ PAL, 3 1080i, +256 beam racing, +512 24-bit); `KEYS=sdddx` presses pad keys by s
 
 ## Video modes
 
-Options, Video Settings has what Quake's Video Options has, each line set at once by X or
-left/right:
+Options, Video Settings, each line set at once by X or left/right, but the video mode: chosen
+on its line and set by Apply:
 
-- Resolution: the TV's mode or 1080i. Not kept in the config: a TV without 1080i would show
-  nothing at the next start. 1080i is 16:9, by the engine's widescreen path: the view is wider,
-  the status bar and the menus keep their shape, the game's border tile fills beside the bar.
-  Without beam racing 1080i is 640 x 540 stretched to the screen.
-- Beam racing (`MXGL_BEAM`), on by default: one buffer of a field's lines, which leaves GS memory
-  for twice the textures. Its limit of a frame a field is this port's anyway, and it holds the
-  rate where two buffers do not (below); Quake leaves it off, as it can go faster.
-- Colour: 24-bit by default (`MXGL_RGB24`): no dithering, a 24-bit Z. It needs beam racing and
-  the TV's mode; else 16-bit. It costs no fields in the levels tried.
+- Video mode: `auto` (the default) is the system's, MXOS's `video.mode`; the others are the
+  modes MXOS allows on this TV (`video.allowed`: `480p`, `720p`, `1080i`, ...), by name. Every
+  mode is drawn as the system draws (libgl's `MXGL_SYSTEM`: the shell's beam racing, on by
+  default, and colour depth, 24-bit by default). The 720 and 1080 line modes are 16:9, by the
+  engine's widescreen path: the view is wider, the status bar and the menus keep their shape,
+  the game's border tile fills beside the bar.
 - Textures: auto, or that many top levels left out always (`mxgl_texture_quality`).
 - Brightness, filtering: the game's.
 
 The config (`duke3d.cfg`, written on leaving this page, as a console is switched off and not
-quit) keeps `PS2BeamRacing`, `PS2Colour24`, `PS2TexQuality`, and the limits of auto:
+quit) keeps `PS2VideoMode`, `PS2TexQuality`, and the limits of auto:
 `PS2TexVramHigh`, `PS2TexVramLow`, `PS2TexSwapIns` (120, 80, 30).
 
 640 x 448 and 640 x 512 fill a 4:3 TV, their pixels are not square: `setgamemode` takes that
@@ -65,14 +62,14 @@ game (`BYTEVERSION`), so there is no timedemo: `PLAY=1` is what the rates below 
 | Shading | Polymost's depth shading is `GL_EXP2` fog: libgl's, the GS's |
 | Sky | Drawn at the far end of the depth range (`ps2_skydepth`): its plane is not behind a sprite after libgl's depth, and sprites before the sky would not show |
 | Textures | ART tiles are 8-bit and stay so: bytes of the palette straight to libgl (`GL_COLOR_INDEX`, the shared palette with 255 transparent), T8 in RAM and GS memory; `ps2_load_art` in `polymosttex.c`. The levels are libgl's. No hightile, models or texture cache. A texture first used in play is made in a frame with time left (`PT_GetHead`), the level's own at its start, with their palettes, the sky's strips and each frame of an animation (`cacheit`) |
-| Float | `double` is `float` in Polymost (`ps2/ps2_float.h`): the FPU has no doubles. The GL headers come before that define: their `GLclampd` must stay double. Walls are clipped to the view's sides as to the close plane, so their planes come from points on the screen, where float is enough; the sector scan is in 64-bit integers. `engine.c` keeps double: its tables are checked. `ps2/ps2_softfp.c` is what double costs elsewhere: compiler-rt's calls for the usual case, the same results |
+| Float | `double` is `float` in Polymost (`ps2/ps2_float.h`): the FPU has no doubles. The GL headers come before that define: their `GLclampd` must stay double. Walls are clipped to the view's sides as to the close plane, so their planes come from points on the screen, where float is enough; the sector scan is in 64-bit integers. A sloped floor's or ceiling's planes are double (`ps2_slopeplanes`, and their evaluation at the polygon's corners): made from a point far off the screen, in float they moved the slope's texture by a pixel from frame to frame. Each draw's texture coordinates are moved by whole repeats near 0 (`polymost_drawpoly_glcall`): the GS divides S and T by Q in fewer bits than a float, and a floor far from the map's origin showed streaks on a PS2 (not in PCSX2) `engine.c` keeps double: its tables are checked. `ps2/ps2_softfp.c` is what double costs elsewhere: compiler-rt's calls for the usual case, the same results |
 | Hangs | A float too large for an `int` becomes `INT_MAX` on the R5900 (`INT_MIN` on x86): `drawpoly` checks the range of its texture repeats, whose loop would never pass it |
 | Culling | Walls outside the view or behind what is drawn are left before their planes; the sky's strips are those in view; `domost` stops at the end of a wall's span, and joins only the strips it touched (the list is sorted by x) |
 | Memory | The game in VM (an MXOS program), started by the kernel (`apps/mxos`), libgl in core, paged to the system's swap file; its 1 MiB main stack is `--defsym=__mx_stack_size`. In the levels tried nothing is swapped: E1L1 and E3L8 run within the 32 MB (they were tried without a swap file); E1L1 drops 8 fields of 1500, with about 650,000 TLB refills. On PCSX2 `make run` starts it through the kernel's EMU build, interpreted (its recompiler has no VM). In physical memory: the program 11.6 MB, the tile cache 6 MB (`MAXCACHE1DSIZE`, 16 in the original), libgl's textures about 6 to 9 MB in the levels tried. Beam racing takes 2 MiB more: the fullest level, E3L8, has about 0.7 MB left. Textures are freed at each level's start (`ps2_level_loading`), or they would add up level after level; a texture's header has no hightile path, a level has thousands. Out of memory a texture shows white; `ps2: out of memory` and `textures left out` say so |
 | Files | POSIX on the IOP file server (`ps2/ps2_posix.c`, Half-Life's); `/` is `host:`, the game's directory `/duke3d` |
 | Input | pad 0 as the keyboard: d-pad or left stick up/down move, left/right turn (d-pad) or strafe (left stick), right stick turns and looks, R1 fire, L1 open, X jump (Enter in the menus), O crouch, square use the item, triangle next weapon, R2/L2 inventory, START menu, SELECT map, R3 the counters |
-| Sound | JFAudioLib's mixer at 22050 Hz 16-bit stereo, a `PS2Drv` PCM driver on maxsdk's stream (`mx/snd.h`, mxsnd on the IOP), filled from `handleevents` (no threads) |
-| Music | maxsdk's MIDI player (`mx/midi.h`) on the IOP, in place of JFAudioLib's sequencer: the game hands over the song, the IOP reads it (EMIDI too) and the SPU2 plays the notes, so it goes on during a level's load. The instruments are `gm.bnk` next to `duke3d.grp`: the Makefile makes it with maxsdk's `tools/sf2bank` from `SF2` (default `/usr/share/sounds/sf2/TimGM6mb.sf2`, GPL-2, Debian's `timgm6mb-soundfont`), samples at 32 kHz at most, 1.7 MB of SPU RAM. Without it the game has no music |
+| Sound | the SPU2's voices, as Quake's (`ps2/ps2_fx.c`, in place of JFAudioLib's mixer, `fx_man.c` and `multivoc.c`): JFAudioLib's `FX_` calls on maxsdk's sound channels (`mx/snd.h`, mxsnd on the IOP), with `multivoc.c`'s pan table, volumes and priorities. A sound (VOC or WAV) is SPU ADPCM at its own rate, encoded when it first plays and kept in EE memory, copied into SPU RAM when it plays and is not there, those used longest ago leaving it when it is full. The game's callback (a sound ended or was stopped) comes from `ps2_fx_pump`, once a frame (`handleevents`). Its reverb (a sector's) is the SPU2's echo |
+| Music | maxsdk's MIDI player (`mx/midi.h`) on the IOP, in place of JFAudioLib's sequencer: the game hands over the song, the IOP reads it (EMIDI too) and the SPU2 plays the notes, so it goes on during a level's load. The instruments are `gm.bnk`, on the game's search path (next to the program, as the store's package has it, or to `duke3d.grp`): the Makefile makes it with maxsdk's `tools/sf2bank` from `SF2` (default `/usr/share/sounds/sf2/TimGM6mb.sf2`, GPL-2, Debian's `timgm6mb-soundfont`), samples at 32 kHz at most, 1.7 MB; each song takes its part of it into SPU RAM (26 to 441 KB), the rest is the sound effects'. Without it the game has no music |
 
 Not done yet: multiplayer, the OSD console's keys, analog movement. The menus take 30 ms a frame on a
 real PS2, EE time, so they run at about 29 frames a second over a level.

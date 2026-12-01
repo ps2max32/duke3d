@@ -125,16 +125,48 @@ void getvalidmodes(void) {
     return;
   done = 1;
   validmodecnt = 0;
+  /* the sizes of the modes MXOS may set (libgl's mxgl_screen) */
   addvalidmode(640, 448, 32, 1, 0, 60, 0);
   addvalidmode(640, 512, 32, 1, 0, 50, 0);
+  addvalidmode(640, 480, 32, 1, 0, 60, 0);
+  addvalidmode(640, 576, 32, 1, 0, 50, 0);
+  addvalidmode(1280, 720, 32, 1, 0, 60, 0);
   addvalidmode(1920, 1080, 32, 1, 0, 60, 0);
   sortvalidmodes();
 }
 const char *getdisplayname(int display) { return "PS2"; }
 
-/* beam racing is the default, not as in Quake: its limit of a frame a field is this
-   port's anyway, and it holds the rate where two buffers do not (README-PS2.md) */
-int ps2_vid_hd, ps2_vid_beam = 1, ps2_vid_rgb24 = 1;
+/* the mode: "auto" (the system's, MXOS's video.mode) or one MXOS allows on this
+   TV by name; drawn as the system draws (libgl's MXGL_SYSTEM: the shell's beam
+   racing and colour depth) */
+char ps2_vid_mode[16] = "auto";
+
+void ps2_vid_step(char *pick, int dir) {
+  int list[16], n = mxgl_modes(list, 16), at = 0;
+  int cur = mxgl_mode_by_label(pick);
+  for (int i = 0; i < n; i++)
+    if (cur != MXGL_SD && list[i] == cur)
+      at = i + 1;
+  at = (at + dir + n + 1) % (n + 1);
+  snprintf(pick, sizeof ps2_vid_mode, "%s", at ? mxgl_mode_label(list[at - 1]) : "auto");
+}
+
+static void upper(char *s) {
+  for (; *s; s++)
+    if (*s >= 'a' && *s <= 'z')
+      *s -= 'a' - 'A';
+}
+
+const char *ps2_vid_label(const char *pick) {
+  static char s[32];
+  int list[1];
+  if (mxgl_mode_by_label(pick) == MXGL_SD)
+    snprintf(s, sizeof s, "auto (%s)", mxgl_modes(list, 1) ? mxgl_mode_label(list[0]) : "TV");
+  else
+    snprintf(s, sizeof s, "%s", pick);
+  upper(s);
+  return s;
+}
 int ps2_tex_quality = MXGL_TEX_AUTO, ps2_tex_limits[3] = {120, 80, 30};
 static int field_rate = 60, video_pending;
 
@@ -145,10 +177,10 @@ const char *ps2_video_name(void) {
   static char s[32];
   int w, h;
   mxgl_screen(&w, &h);
-  snprintf(s, sizeof s, "%s %d X %d", mxgl_mode_name(), w, h);
-  for (char *p = s; *p; p++)
-    if (*p >= 'a' && *p <= 'z')
-      *p -= 'a' - 'A';
+  int f = mxgl_mode_flags();
+  snprintf(s, sizeof s, "%s %d X %d%s%s", mxgl_mode_name(), w, h, f & MXGL_BEAM ? ", BEAM" : "",
+           f & MXGL_RGB24 ? ", 24-BIT" : "");
+  upper(s);
   return s;
 }
 void ps2_tex_apply(void) {
@@ -188,15 +220,12 @@ int setvideomode(int x, int y, int c, int fs) {
   static int first = 1;
   if (baselayer_videomodewillchange)
     baselayer_videomodewillchange();
-  int mode = (ps2_vid_hd ? MXGL_1080I : MXGL_SD) | (ps2_vid_beam ? MXGL_BEAM : 0) |
-             (ps2_vid_rgb24 ? MXGL_RGB24 : 0);
+  int mode = mxgl_mode_by_label(ps2_vid_mode) | MXGL_SYSTEM;
 #if PS2_MODE >= 0
   mode = PS2_MODE;
 #endif
-  if (mxgl_set_mode(mode) < 0) {
+  if (mxgl_set_mode(mode) < 0)
     mx_printf("ps2: beam racing: not enough memory\n");
-    ps2_vid_beam = 0;
-  }
   /* a frame a field: the field rate, no faster (the mode set it off) */
   mx_frame_vsync(1);
   field_rate = mxgl_hz();
@@ -431,8 +460,19 @@ int handleevents(void) {
   mousex += turn;
   if (pad_ok && mx_pad_sticks(0, st)) {
     int rx = st[0] - 128, ry = st[1] - 128, lx = st[2] - 128, ly = st[3] - 128;
-    if (rx > 24 || rx < -24)
-      mousex += rx / 6;
+    /* the right stick turns as a PS4 or PS5 game: a dead zone of 28 steps
+       (0.22 of the reach; maxsdk puts the stick's resting middle at 128),
+       the rest squared (finer aim near the middle), 17 at full turn; the
+       fraction carried to the next frame, so a small turn is not lost */
+    static float turn_rest;
+    int ax = rx < 0 ? -rx : rx;
+    if (ax > 28) {
+      float r = (float)((ax > 127 ? 127 : ax) - 28) / 99;
+      float t = (rx < 0 ? -1 : 1) * r * r * 17 + turn_rest;
+      mousex += (int)t;
+      turn_rest = t - (int)t;
+    } else
+      turn_rest = 0;
     if (ry < -48 || ry > 48)
       look = ry < 0 ? -1 : 1;
     int y = ly < -48 ? -1 : ly > 48 ? 1 : 0, x = lx < -48 ? -1 : lx > 48 ? 1 : 0;
