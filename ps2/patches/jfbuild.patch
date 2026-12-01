@@ -79,7 +79,7 @@ index d57f32a..9fd0e90 100644
  
  #endif //USE_POLYMOST
 diff --git a/src/polymost.c b/src/polymost.c
-index 5fbeb33..43dc7ef 100644
+index 5fbeb33..419877c 100644
 --- a/src/polymost.c
 +++ b/src/polymost.c
 @@ -84,7 +84,11 @@ Low priority:
@@ -250,7 +250,7 @@ index 5fbeb33..43dc7ef 100644
  int glmultisample = 0, glnvmultisamplehint = 0, glsampleshading = 0;
  int gltexmaxsize = 0;      // 0 means autodetection on first run
  int gltexmiplevel = 0;		// discards this many mipmap levels
-@@ -686,6 +821,85 @@ static void polymost_loadshaders(void)
+@@ -686,6 +821,164 @@ static void polymost_loadshaders(void)
  	checkindexbuffer(MINVBOINDEXES);
  }
  
@@ -324,6 +324,85 @@ index 5fbeb33..43dc7ef 100644
 +#endif
 +
 +#ifdef __PS2__
++// Fog in slices. libgl's fog is the GS's: a value per vertex (GL_EXP2 of its
++// w), which the GS interpolates across the screen without perspective. A
++// floor from under the view to far off took the fog of its corners, wrong in
++// between, and its neighbour, the strip of the next wall, otherwise: a sharp
++// edge in the fog that moved as the view did. A polygon whose fog changes by
++// more than a few steps between its nearest and farthest corner is cut at
++// depths of equal steps of fog (in eye space: its texture coordinates as
++// GL's clipping would), each slice drawn with the exact fog at its ends
++#define PS2_FOG_SLICES 12
++#define PS2_FOG_STEP 20.f /* of the GS's 255 */
++static struct polymostvboitem ps2_slices[PS2_FOG_SLICES * 260];
++
++static float ps2_fogvalue(float w, float d)
++{
++	float x = d * w;
++	return 255.f * expf(-x * x);
++}
++
++// the part of polygon in (n vertices) with lo <= z <= hi, into out: its vertices
++static int ps2_zclip(const struct polymostvboitem *in, int n, float z, int keep_above, struct polymostvboitem *out)
++{
++	int m = 0;
++	for (int i = 0; i < n; i++) {
++		const struct polymostvboitem *a = &in[i], *b = &in[(i + 1) % n];
++		int ia = keep_above ? a->v.z >= z : a->v.z <= z;
++		int ib = keep_above ? b->v.z >= z : b->v.z <= z;
++		if (ia) out[m++] = *a;
++		if (ia != ib) {
++			float t = (z - a->v.z) / (b->v.z - a->v.z);
++			struct polymostvboitem *o = &out[m++];
++			o->v.x = a->v.x + (b->v.x - a->v.x) * t;
++			o->v.y = a->v.y + (b->v.y - a->v.y) * t;
++			o->v.z = z;
++			o->t.s = a->t.s + (b->t.s - a->t.s) * t;
++			o->t.t = a->t.t + (b->t.t - a->t.t) * t;
++		}
++	}
++	return m;
++}
++
++// the slices of the fan vbo (n vertices) in ps2_slices: their count (0: one
++// is enough), each one's first vertex and count
++static int ps2_fogslices(const struct polymostvboitem *vbo, int n, const GLfloat *proj, int *first, int *count)
++{
++	float wscale = proj[11], d = ps2_fog * 0.5f; // w = proj[2][3] z (gdrawroomsprojmat), libgl's density
++	if (wscale <= 0.f || d <= 0.f) return 0;
++	float zmin = vbo[0].v.z, zmax = zmin;
++	for (int i = 1; i < n; i++) {
++		if (vbo[i].v.z < zmin) zmin = vbo[i].v.z;
++		if (vbo[i].v.z > zmax) zmax = vbo[i].v.z;
++	}
++	float fnear = ps2_fogvalue(zmin * wscale, d), ffar = ps2_fogvalue(zmax * wscale, d);
++	int k = (int)((fnear - ffar) / PS2_FOG_STEP);
++	if (k < 1) return 0;
++	k = k + 1 > PS2_FOG_SLICES ? PS2_FOG_SLICES : k + 1;
++	static struct polymostvboitem tmp[260];
++	float lo = zmin;
++	int used = 0, ns = 0;
++	for (int j = 1; j <= k; j++) {
++		float hi;
++		if (j == k) hi = zmax;
++		else {
++			float f = fnear - (fnear - ffar) * (float)j / (float)k;
++			hi = sqrtf(-logf(f / 255.f)) / d / wscale;
++		}
++		if (hi <= lo) continue;
++		int m = ps2_zclip(vbo, n, lo, 1, tmp);
++		if (m >= 3) m = ps2_zclip(tmp, m, hi, 0, &ps2_slices[used]);
++		if (m >= 3) {
++			first[ns] = used, count[ns] = m;
++			used += m, ns++;
++		}
++		lo = hi;
++	}
++	return ns;
++}
++#endif
++
++#ifdef __PS2__
 +// The sky behind all else, at the far end of the depth range: its plane is
 +// no further than a sprite after libgl's depth, and sprites are tested against
 +// it (the fence on the roof of E1L1 was hidden)
@@ -336,7 +415,7 @@ index 5fbeb33..43dc7ef 100644
  // one-time initialisation of OpenGL for polymost
  void polymost_glinit(void)
  {
-@@ -712,7 +926,11 @@ void polymost_glinit(void)
+@@ -712,7 +1005,11 @@ void polymost_glinit(void)
  #endif
  	}
  
@@ -348,7 +427,7 @@ index 5fbeb33..43dc7ef 100644
  }
  
  void resizeglcheck (void)
-@@ -788,6 +1006,52 @@ void polymost_drawpoly_glcall(GLenum mode, struct polymostdrawpolycall *draw)
+@@ -788,6 +1085,60 @@ void polymost_drawpoly_glcall(GLenum mode, struct polymostdrawpolycall *draw)
  	polymostcallcounts.drawpoly_glcall++;
  #endif
  
@@ -383,9 +462,16 @@ index 5fbeb33..43dc7ef 100644
 +			vbo = rebased;
 +		}
 +	}
++	// fog's slices: polygons of a fan whose fog changes much from corner to corner
++	int nv = draw->indexcount, nslices = 0;
++	static int sl_first[PS2_FOG_SLICES], sl_n[PS2_FOG_SLICES];
++	if (mode == GL_TRIANGLE_FAN && ps2_fog > 0.f && nv >= 3 && nv <= 256)
++		nslices = ps2_fogslices(vbo, nv, draw->projection, sl_first, sl_n);
++	if (nslices) vbo = ps2_slices;
 +	glVertexPointer(3, GL_FLOAT, sizeof(struct polymostvboitem), &vbo->v);
 +	glTexCoordPointer(2, GL_FLOAT, sizeof(struct polymostvboitem), &vbo->t);
-+	glDrawArrays(mode, 0, draw->indexcount);
++	if (nslices) for (int i = 0; i < nslices; i++) glDrawArrays(mode, sl_first[i], sl_n[i]);
++	else glDrawArrays(mode, 0, nv);
 +	// the fullbright texels: polymost_fs.glsl's glow texture, as a second pass
 +	if (draw->texture1 && draw->texture1 != nulltexture) {
 +		static const coltypef nofog = { 0.f, 0.f, 0.f, 0.f };
@@ -393,7 +479,8 @@ index 5fbeb33..43dc7ef 100644
 +		ps2_setfog(0.f, &nofog);
 +		glfunc.glBindTexture(GL_TEXTURE_2D, draw->texture1);
 +		glColor4f(1.f, 1.f, 1.f, draw->colour.a);
-+		glDrawArrays(mode, 0, draw->indexcount);
++		if (nslices) for (int i = 0; i < nslices; i++) glDrawArrays(mode, sl_first[i], sl_n[i]);
++		else glDrawArrays(mode, 0, nv);
 +	}
 +	return;
 +#endif
@@ -401,7 +488,7 @@ index 5fbeb33..43dc7ef 100644
  	glfunc.glUseProgram(polymostglsl.program);
  
  #if (USE_OPENGL == USE_GL3)
-@@ -853,12 +1117,42 @@ void polymost_drawpoly_glcall(GLenum mode, struct polymostdrawpolycall *draw)
+@@ -853,12 +1204,42 @@ void polymost_drawpoly_glcall(GLenum mode, struct polymostdrawpolycall *draw)
  #endif
  }
  
@@ -444,7 +531,7 @@ index 5fbeb33..43dc7ef 100644
  	glfunc.glUseProgram(polymostauxglsl.program);
  
  #if (USE_OPENGL == USE_GL3)
-@@ -992,6 +1286,7 @@ void drawpoly (double *dpx, double *dpy, int n, int method)
+@@ -992,6 +1373,7 @@ void drawpoly (double *dpx, double *dpy, int n, int method)
  	double ngvx = 0.0, ngvy = 0.0, ngvo = 0.0, dp, up, vp, rdp;
  	double ngdx2, ngux2, ngvx2;
  	double f, r, ox, oy, oz, ox2, oy2, oz2, dd[16], uu[16], vv[16], px[16], py[16];
@@ -452,7 +539,7 @@ index 5fbeb33..43dc7ef 100644
  	int i, j, k, x, y, z, ix0, ix1, mini, maxi, tsizx, tsizy, tsizxm1 = 0, tsizym1 = 0, ltsizy = 0;
  	int xx, yy, xi, d0, u0, v0, d1, u1, v1, xmodnice = 0, ymulnice = 0, dorot;
  	unsigned char dacol = 0, *walptr, *palptr = NULL, *vidp, *vide;
-@@ -1053,9 +1348,29 @@ void drawpoly (double *dpx, double *dpy, int n, int method)
+@@ -1053,9 +1435,29 @@ void drawpoly (double *dpx, double *dpy, int n, int method)
  
  			r = ghalfx / oz;
  
@@ -482,7 +569,7 @@ index 5fbeb33..43dc7ef 100644
  
  			px[j] = ox*r + ghalfx;
  			py[j] = oy*r + ghoriz;
-@@ -1093,6 +1408,9 @@ void drawpoly (double *dpx, double *dpy, int n, int method)
+@@ -1093,6 +1495,9 @@ void drawpoly (double *dpx, double *dpy, int n, int method)
  		if (drawingskybox) ptflags |= PTH_SKYBOX;
  
  		pth = PT_GetHead(globalpicnum, globalpal, ptflags, 0);
@@ -492,7 +579,7 @@ index 5fbeb33..43dc7ef 100644
  
  		// Base texture.
  		draw.texture0 = 0;
-@@ -1145,12 +1463,37 @@ void drawpoly (double *dpx, double *dpy, int n, int method)
+@@ -1145,12 +1550,37 @@ void drawpoly (double *dpx, double *dpy, int n, int method)
  
  		if (!dorot)
  		{
@@ -530,7 +617,7 @@ index 5fbeb33..43dc7ef 100644
  		}
  
  		draw.colour.r = draw.colour.g = draw.colour.b =
-@@ -1226,8 +1569,16 @@ void drawpoly (double *dpx, double *dpy, int n, int method)
+@@ -1226,8 +1656,16 @@ void drawpoly (double *dpx, double *dpy, int n, int method)
  			}
  
  			f = 1.0/(double)tsizx;
@@ -547,7 +634,7 @@ index 5fbeb33..43dc7ef 100644
  			if (!isinf(f)) for(;ix0<=ix1;ix0++)
  			{
  				du0 = (double)((ix0  )*tsizx); // + uoffs;
-@@ -1772,7 +2123,8 @@ static int testvisiblemost (float x0, float x1)
+@@ -1772,7 +2210,8 @@ static int testvisiblemost (float x0, float x1)
  	for(i=vsp[0].n;i;i=newi)
  	{
  		newi = vsp[i].n;
@@ -557,7 +644,7 @@ index 5fbeb33..43dc7ef 100644
  	}
  	return(0);
  }
-@@ -1807,7 +2159,8 @@ static void domost (float x0, float y0, float x1, float y1, int polymethod)
+@@ -1807,7 +2246,8 @@ static void domost (float x0, float y0, float x1, float y1, int polymethod)
  	for(i=vsp[0].n;i;i=newi)
  	{
  		newi = vsp[i].n; nx0 = vsp[i].x; nx1 = vsp[newi].x;
@@ -567,7 +654,7 @@ index 5fbeb33..43dc7ef 100644
  		dx = nx1-nx0;
  		cy[0] = vsp[i].cy[0]; cv[0] = vsp[i].cy[1]-cy[0];
  		cy[1] = vsp[i].fy[0]; cv[1] = vsp[i].fy[1]-cy[1];
-@@ -1959,9 +2312,12 @@ static void domost (float x0, float y0, float x1, float y1, int polymethod)
+@@ -1959,9 +2399,12 @@ static void domost (float x0, float y0, float x1, float y1, int polymethod)
  
  		//Combine neighboring vertical strips with matching collinear top&bottom edges
  		//This prevents x-splits from propagating through the entire scan
@@ -580,7 +667,7 @@ index 5fbeb33..43dc7ef 100644
  		ni = vsp[i].n;
  		if ((vsp[i].cy[0] >= vsp[i].fy[0]) && (vsp[i].cy[1] >= vsp[i].fy[1])) { vsp[i].ctag = vsp[i].ftag = -1; }
  		if ((vsp[i].ctag == vsp[ni].ctag) && (vsp[i].ftag == vsp[ni].ftag))
-@@ -1976,10 +2332,11 @@ static void polymost_drawalls (int bunch)
+@@ -1976,10 +2419,11 @@ static void polymost_drawalls (int bunch)
  {
  	sectortype *sec, *nextsec;
  	walltype *wal, *wal2, *nwal;
@@ -594,7 +681,7 @@ index 5fbeb33..43dc7ef 100644
  	int i, x, y, z, cz, fz, wallnum, sectnum, nextsectnum, domostmethod;
  
  #ifdef DEBUGGINGAIDS
-@@ -2026,12 +2383,46 @@ static void polymost_drawalls (int bunch)
+@@ -2026,12 +2470,46 @@ static void polymost_drawalls (int bunch)
  		}
  		else { t1 = 1.f; nx1 = wal2->x; ny1 = wal2->y; }
  
@@ -641,7 +728,7 @@ index 5fbeb33..43dc7ef 100644
  
  		ryp0 *= gyxscale; ryp1 *= gyxscale;
  
-@@ -2051,6 +2442,10 @@ static void polymost_drawalls (int bunch)
+@@ -2051,6 +2529,10 @@ static void polymost_drawalls (int bunch)
  				//(singlobalang/-16384*(sx-ghalfx) + 0*(sy-ghoriz) + (cosviewingrangeglobalang/16384)*ghalfx)*d + globalposx    = u*16
  				//(cosglobalang/ 16384*(sx-ghalfx) + 0*(sy-ghoriz) + (sinviewingrangeglobalang/16384)*ghalfx)*d + globalposy    = v*16
  				//(                  0*(sx-ghalfx) + 1*(sy-ghoriz) + (                             0)*ghalfx)*d + globalposz/16 = (sec->floorz/16)
@@ -652,7 +739,7 @@ index 5fbeb33..43dc7ef 100644
  			if (!(globalorientation&64))
  				{ ft[0] = globalposx; ft[1] = globalposy; ft[2] = cosglobalang; ft[3] = singlobalang; }
  			else
-@@ -2144,12 +2539,19 @@ static void polymost_drawalls (int bunch)
+@@ -2144,12 +2626,19 @@ static void polymost_drawalls (int bunch)
  												  else { gux *= r; guy *= r; guo *= r; }
  				}
  			}
@@ -672,7 +759,7 @@ index 5fbeb33..43dc7ef 100644
  				//Parallaxing sky... hacked for Ken's mountain texture; paper-sky only :/
  #if USE_OPENGL
  			float tempfogdensity = gfogdensity;
-@@ -2199,15 +2601,22 @@ static void polymost_drawalls (int bunch)
+@@ -2199,15 +2688,22 @@ static void polymost_drawalls (int bunch)
  				i = globalpicnum; r = (fy1-fy0)/(x1-x0); //slope of line
  				oy = ((double)viewingrange)/(ghalfx*256.0); oz = 1/oy;
  
@@ -698,7 +785,7 @@ index 5fbeb33..43dc7ef 100644
  
  					domost(ox,(ox-x0)*r+fy0,fx,(fx-x0)*r+fy0,domostmethod); //flor
  				} while (i >= 0);
-@@ -2378,6 +2787,9 @@ static void polymost_drawalls (int bunch)
+@@ -2378,6 +2874,9 @@ static void polymost_drawalls (int bunch)
  			{
  				gfogdensity = tempfogdensity;
  			}
@@ -708,7 +795,7 @@ index 5fbeb33..43dc7ef 100644
  #endif
  		}
  
-@@ -2387,6 +2799,10 @@ static void polymost_drawalls (int bunch)
+@@ -2387,6 +2886,10 @@ static void polymost_drawalls (int bunch)
  		if (picanm[globalpicnum]&192) globalpicnum += animateoffs(globalpicnum,sectnum);
  		if (!(globalorientation&1))
  		{
@@ -719,7 +806,7 @@ index 5fbeb33..43dc7ef 100644
  			if (!(globalorientation&64))
  				{ ft[0] = globalposx; ft[1] = globalposy; ft[2] = cosglobalang; ft[3] = singlobalang; }
  			else
-@@ -2481,12 +2897,19 @@ static void polymost_drawalls (int bunch)
+@@ -2481,12 +2984,19 @@ static void polymost_drawalls (int bunch)
  												  else { gux *= r; guy *= r; guo *= r; }
  				}
  			}
@@ -739,7 +826,7 @@ index 5fbeb33..43dc7ef 100644
  #if USE_OPENGL
  			float tempfogdensity = gfogdensity;
  			if (rendmode == 3)
-@@ -2536,15 +2959,22 @@ static void polymost_drawalls (int bunch)
+@@ -2536,15 +3046,22 @@ static void polymost_drawalls (int bunch)
  				i = globalpicnum; r = (cy1-cy0)/(x1-x0); //slope of line
  				oy = ((double)viewingrange)/(ghalfx*256.0); oz = 1/oy;
  
@@ -765,7 +852,7 @@ index 5fbeb33..43dc7ef 100644
  					domost(fx,(fx-x0)*r+cy0,ox,(ox-x0)*r+cy0,domostmethod); //ceil
  				} while (i >= 0);
  			}
-@@ -2713,6 +3143,9 @@ static void polymost_drawalls (int bunch)
+@@ -2713,6 +3230,9 @@ static void polymost_drawalls (int bunch)
  			{
  				gfogdensity = tempfogdensity;
  			}
@@ -775,7 +862,7 @@ index 5fbeb33..43dc7ef 100644
  #endif
  		}
  
-@@ -2886,7 +3319,11 @@ static int polymost_bunchfront (int b1, int b2)
+@@ -2886,7 +3406,11 @@ static int polymost_bunchfront (int b1, int b2)
  
  static void polymost_scansector (int sectnum)
  {
@@ -787,7 +874,7 @@ index 5fbeb33..43dc7ef 100644
  	walltype *wal, *wal2;
  	spritetype *spr;
  	int z, zz, startwall, endwall, numscansbefore, scanfirst, bunchfrst, nextsectnum;
-@@ -2923,13 +3360,51 @@ static void polymost_scansector (int sectnum)
+@@ -2923,13 +3447,51 @@ static void polymost_scansector (int sectnum)
  
  		startwall = sector[sectnum].wallptr; endwall = sector[sectnum].wallnum+startwall;
  		scanfirst = numscans;
@@ -839,7 +926,7 @@ index 5fbeb33..43dc7ef 100644
  			nextsectnum = wal->nextsector; //Scan close sectors
  			if ((nextsectnum >= 0) && (!(wal->cstat&32)) && (!(gotsector[nextsectnum>>3]&pow2char[nextsectnum&7])))
  			{
-@@ -2961,6 +3436,8 @@ static void polymost_scansector (int sectnum)
+@@ -2961,6 +3523,8 @@ static void polymost_scansector (int sectnum)
  						{ thesector[numscans] = sectnum; thewall[numscans] = z; p2[numscans] = numscans+1; numscans++; }
  				}
  
@@ -848,7 +935,7 @@ index 5fbeb33..43dc7ef 100644
  			if ((wall[z].point2 < z) && (scanfirst < numscans))
  				{ p2[numscans-1] = scanfirst; scanfirst = numscans; }
  		}
-@@ -3095,6 +3572,13 @@ void polymost_drawrooms (void)
+@@ -3095,6 +3659,13 @@ void polymost_drawrooms (void)
  		sy[i] = py2[i]*r + ghoriz;
  	}
  	initmosts(sx,sy,n2);
