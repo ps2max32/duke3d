@@ -17,7 +17,7 @@ PS2MAX   ?= $(abspath $(HERE)/../..)
 MAXSDK   ?= $(PS2MAX)/libs/maxsdk
 MAXSDK_OUT ?= $(PS2MAX)/build/libs/maxsdk
 MXGL     ?= $(PS2MAX)/libs/libgl
-LIBOUT   := $(PS2MAX)/build/apps/duke3d
+LIBOUT   := $(PS2MAX)/build/games/duke3d
 OUT      ?= $(LIBOUT)
 # an MXOS program: in VM (ld/maxsdk-vm.ld), started by the kernel (apps/mxos)
 all: $(OUT)/duke3d.elf $(OUT)/gm.bnk
@@ -26,7 +26,7 @@ include $(MAXSDK)/mk/maxsdk.mk
 MX_FAST_OBJS = $(MXGL_OBJS)
 
 PICOLIBC_SRC ?= $(PS2MAX)/libs/picolibc
-# this port's picolibc (POSIX I/O), as apps/halflife's
+# this port's picolibc (POSIX I/O), as games/halflife's
 PICOLIBC := $(LIBOUT)/picolibc/install
 PICOLIBC_A := $(PICOLIBC)/lib/libc.a
 LIBRT    = $(MAXSDK_OUT)/librt.a

@@ -7,7 +7,7 @@ changes to the game are under `__PS2__`, those to the submodules are in `ps2/pat
 
 ```
 make submodules                      the submodules, with the patches applied (once, first)
-make [FRAMES=n] [ARGS="-v1 -l1 -s2"] $(OUT)/duke3d.elf (build/apps/duke3d)
+make [FRAMES=n] [ARGS="-v1 -l1 -s2"] $(OUT)/duke3d.elf (build/games/duke3d)
 make run                             copies DUKE3D.GRP (DUKEDATA) and gm.bnk to build/pcsx2-test/duke3d
                                      and runs it in PCSX2 (in VM: through the kernel's EMU build)
 ```
