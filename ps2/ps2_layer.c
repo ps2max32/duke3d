@@ -366,8 +366,8 @@ static const struct { u32 bit; unsigned char sc; } pad_keys[] = {
   {MX_PAD_R2, 0x1a},       /* inventory left: [ */
   {MX_PAD_L1, 0x39},       /* open: space */
   {MX_PAD_L2, 0x1b},       /* inventory right: ] */
-  {MX_PAD_CROSS, 0x1e},    /* jump: A; in menus Enter, below */
-  {MX_PAD_CIRCLE, 0x2c},   /* crouch: Z */
+  {MX_PAD_CROSS, 0x1e},    /* jump: A; in the menus Enter (ps2_menu_sc) */
+  {MX_PAD_CIRCLE, 0x2c},   /* crouch: Z; in the menus Escape, back */
   {MX_PAD_SQUARE, 0x1c},   /* use the item: Enter */
   {MX_PAD_TRIANGLE, 0x28}, /* next weapon: bound to ' */
   {MX_PAD_START, 0x01},    /* menu: Escape */
@@ -448,12 +448,19 @@ int handleevents(void) {
   int turn = 0;
   u32 held = pad_ok ? mx_pad_buttons(0) : 0;
   held |= script_buttons(&turn) | script_keys();
-  for (unsigned i = 0; i < sizeof pad_keys / sizeof pad_keys[0]; i++)
-    if ((held ^ last) & pad_keys[i].bit)
-      ps2_key(pad_keys[i].sc, (held & pad_keys[i].bit) != 0);
-  /* X is Enter too: the menus' */
-  if ((held ^ last) & MX_PAD_CROSS)
-    ps2_key(0x1c, (held & MX_PAD_CROSS) != 0);
+  /* in the menus (and while typing) X is Enter and O Escape, a console's
+     enter and back; the key a button pressed is the one it releases */
+  static unsigned char down[sizeof pad_keys / sizeof pad_keys[0]];
+  extern int ps2_in_menu(void);
+  int menu = ps2_in_menu();
+  for (unsigned i = 0; i < sizeof pad_keys / sizeof pad_keys[0]; i++) {
+    u32 b = pad_keys[i].bit;
+    if (!((held ^ last) & b))
+      continue;
+    if (held & b)
+      down[i] = !menu ? pad_keys[i].sc : b == MX_PAD_CROSS ? 0x1c : b == MX_PAD_CIRCLE ? 0x01 : pad_keys[i].sc;
+    ps2_key(down[i], (held & b) != 0);
+  }
   last = held;
   u8 st[4];
   int look = script_look();

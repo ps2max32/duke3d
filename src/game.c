@@ -8952,6 +8952,11 @@ ENDFAKEPROCESSINPUT:
 }
 
 
+#ifdef __PS2__
+// the pad's X and O as a console's: enter and back in the menus and while typing
+int ps2_in_menu(void) { return (ps[myconnectindex].gm & (MODE_MENU|MODE_TYPE)) != 0; }
+#endif
+
 char domovethings(void)
 {
     short i, j;
