@@ -16,7 +16,8 @@ jobs:
   ps2:
     uses: ps2max32/docker/.github/workflows/build.yml@main
     with:
-      setup: make submodules
+      # the submodules, and the General MIDI SoundFont that gm.bnk is made from
+      setup: make submodules && apk add --no-cache soundfont-timgm
       # the program, and the store's package of it (released on a tag v*)
       build: make -j$(nproc) OUT=$PWD/out all package
       artifacts: |

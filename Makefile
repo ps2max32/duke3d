@@ -123,8 +123,10 @@ $(PICOLIBC_A):
 	ninja -C $(LIBOUT)/picolibc/build-meson install
 
 # the music's instruments: a General MIDI SoundFont as maxsdk's MIDI bank (mx/midi.h),
-# gm.bnk in the game's directory; TimGM6mb (GPL-2, Debian's timgm6mb-soundfont) by default
-SF2      ?= /usr/share/sounds/sf2/TimGM6mb.sf2
+# gm.bnk in the game's directory; TimGM6mb (GPL-2) by default: Debian's timgm6mb-soundfont,
+# or Alpine's soundfont-timgm (the same file)
+SF2      ?= $(firstword $(wildcard /usr/share/sounds/sf2/TimGM6mb.sf2 /usr/share/soundfonts/TimGM6mb.sf2) \
+                        /usr/share/sounds/sf2/TimGM6mb.sf2)
 $(OUT)/sf2bank: $(MAXSDK)/tools/sf2bank.c
 	cc -O2 -o $@ $< -lm
 $(OUT)/gm.bnk: $(OUT)/sf2bank $(SF2)
