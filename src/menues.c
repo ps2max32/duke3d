@@ -4555,6 +4555,9 @@ void playanm(const char *fn,char t)
     length = kfilelength(handle);
 
     walock[TILE_ANIM] = 219+t;
+#ifdef __PS2__
+    { extern int ps2_nomip_tile; ps2_nomip_tile = TILE_ANIM; } // drawn flat: no mipmaps
+#endif
 
     allocache((void **)&animbuf,length,&walock[TILE_ANIM]);
 
