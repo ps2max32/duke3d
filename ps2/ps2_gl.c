@@ -26,7 +26,7 @@ int glbuild_init(void) {
   F(glTexParameterf); F(glTexParameteri); F(glCompressedTexImage2D); F(glDrawElements);
   memset(&glinfo, 0, sizeof glinfo);
   glinfo.loaded = 1;
-  glinfo.maxtexsize = 256;
+  glinfo.maxtexsize = 512; /* the full screen pictures (320 x 200, as 512 x 256) whole */
   glinfo.clamptoedge = 1;
   glinfo.bgra = 0;
   glinfo.texnpot = 0;
