@@ -79,7 +79,7 @@ index d57f32a..9fd0e90 100644
  
  #endif //USE_POLYMOST
 diff --git a/src/polymost.c b/src/polymost.c
-index 5fbeb33..419877c 100644
+index 5fbeb33..e970cbe 100644
 --- a/src/polymost.c
 +++ b/src/polymost.c
 @@ -84,7 +84,11 @@ Low priority:
@@ -949,6 +949,36 @@ index 5fbeb33..419877c 100644
  
  	if (searchit == 2)
  	{
+@@ -3717,6 +4288,9 @@ void polymost_drawsprite (int snum)
+ 	//dastat&128  1:draw all pages (permanent)
+ 	//dastat&256  1:one-to-one pixel aspect (when dastat&2)
+ 	//cx1,...     clip window (actual screen coords)
++#ifdef __PS2__
++int ps2_tex_now;	// polymosttex.c: no waiting for a new tile
++#endif
+ void polymost_dorotatesprite (int sx, int sy, int z, short a, short picnum,
+ 	signed char dashade, unsigned char dapalnum, unsigned short dastat, int cx1, int cy1, int cx2, int cy2, int uniqid)
+ {
+@@ -3829,6 +4403,9 @@ void polymost_dorotatesprite (int sx, int sy, int z, short a, short picnum,
+ 		}
+ 	}
+ #endif
++#ifdef __PS2__
++	ps2_tex_now = 1;	// a picture drawn once (a logo) is not drawn again: its tile at once
++#endif
+ 
+ 	ogpicnum = globalpicnum; globalpicnum = picnum;
+ 	ogshade  = globalshade;  globalshade  = dashade;
+@@ -3986,6 +4563,9 @@ void polymost_dorotatesprite (int sx, int sy, int z, short a, short picnum,
+ 	gshang = ogshang;
+ 	gctang = ogctang;
+ 	gstang = ogstang;
++#ifdef __PS2__
++	ps2_tex_now = 0;
++#endif
+ }
+ 
+ #if USE_OPENGL
 diff --git a/src/polymost_priv.h b/src/polymost_priv.h
 index 217e8b3..ade66c6 100644
 --- a/src/polymost_priv.h
@@ -966,7 +996,7 @@ index 217e8b3..ade66c6 100644
  #ifdef DEBUGGINGAIDS
  struct polymostcallcounts {
 diff --git a/src/polymosttex.c b/src/polymosttex.c
-index 2857cd3..ca43ed5 100644
+index 2857cd3..a749bec 100644
 --- a/src/polymosttex.c
 +++ b/src/polymosttex.c
 @@ -141,7 +141,7 @@ void PTM_InitIdent(PTMIdent *id, PTHead *pth)
@@ -994,7 +1024,7 @@ index 2857cd3..ca43ed5 100644
  
  	return &ptmh->head;
  }
-@@ -612,6 +621,159 @@ static int pt_load(PTHash * pth)
+@@ -612,6 +621,160 @@ static int pt_load(PTHash * pth)
   * @param pth the header to populate
   * @return !0 on success
   */
@@ -1005,6 +1035,7 @@ index 2857cd3..ca43ed5 100644
 +int ps2_tex_failed;	// tiles left out: no memory
 +unsigned ps2_count(void);
 +int ps2_tex_late(void);
++extern int ps2_tex_now;	// polymost.c: a 2D picture, perhaps drawn once: made at once
 +#define PS2_TEX_BUDGET 294912
 +
 +// libgl keeps a texture of the shared palette's colours as its indices, a byte
@@ -1154,7 +1185,7 @@ index 2857cd3..ca43ed5 100644
  static int pt_load_art(PTHead * pth)
  {
  	PTTexture tex, fbtex;
-@@ -621,6 +783,14 @@ static int pt_load_art(PTHead * pth)
+@@ -621,6 +784,14 @@ static int pt_load_art(PTHead * pth)
  	int hasalpha = 0, hasfullbright = 0;
      PTMIdent id;
  
@@ -1169,7 +1200,7 @@ index 2857cd3..ca43ed5 100644
  	tex.tsizx = tilesizx[pth->picnum];
  	tex.tsizy = tilesizy[pth->picnum];
  	if (!glinfo.texnpot) {
-@@ -718,6 +888,14 @@ static int pt_load_art(PTHead * pth)
+@@ -718,6 +889,14 @@ static int pt_load_art(PTHead * pth)
      PTM_InitIdent(&id, pth);
      id.layer = PTHPIC_BASE;
  	pth->pic[PTHPIC_BASE] = PTM_GetHead(&id);
@@ -1184,7 +1215,7 @@ index 2857cd3..ca43ed5 100644
  	pth->pic[PTHPIC_BASE]->tsizx = tex.tsizx;
  	pth->pic[PTHPIC_BASE]->tsizy = tex.tsizy;
  	pth->pic[PTHPIC_BASE]->sizx  = tex.sizx;
-@@ -727,12 +905,17 @@ static int pt_load_art(PTHead * pth)
+@@ -727,12 +906,17 @@ static int pt_load_art(PTHead * pth)
  	if (hasfullbright) {
          id.layer = PTHPIC_GLOW;
  		pth->pic[PTHPIC_GLOW] = PTM_GetHead(&id);
@@ -1202,7 +1233,7 @@ index 2857cd3..ca43ed5 100644
  	} else {
  		// it might be that after reloading an invalidated texture, the
  		// glow map might not be needed anymore, so release it
-@@ -859,8 +1042,16 @@ static void pt_load_applyparameters(PTHead * pth)
+@@ -859,8 +1043,16 @@ static void pt_load_applyparameters(PTHead * pth)
  		} else if (gltexfiltermode >= (int)numglfiltermodes) {
  			gltexfiltermode = numglfiltermodes-1;
  		}
@@ -1219,7 +1250,7 @@ index 2857cd3..ca43ed5 100644
  
  #ifdef GL_EXT_texture_filter_anisotropic
  		if (glinfo.maxanisotropy > 1.0) {
-@@ -1238,6 +1429,9 @@ static void ptm_uploadtexture(PTMHead * ptm, unsigned short flags, PTTexture * t
+@@ -1238,6 +1430,9 @@ static void ptm_uploadtexture(PTMHead * ptm, unsigned short flags, PTTexture * t
  			GL_UNSIGNED_BYTE, (const GLvoid *) tex->pic);
  	}
  
@@ -1229,7 +1260,7 @@ index 2857cd3..ca43ed5 100644
  	for (mipmap = 1; tex->sizx > 1 || tex->sizy > 1; mipmap++) {
  		ptm_mipscale(tex);
  		ptm_fixtransparency(tex, (flags & PTH_CLAMPED));
-@@ -1439,6 +1633,22 @@ PTHead * PT_GetHead(int picnum, int palnum, unsigned short flags, int peek)
+@@ -1439,6 +1634,24 @@ PTHead * PT_GetHead(int picnum, int palnum, unsigned short flags, int peek)
  		return 0;
  	}
  
@@ -1239,10 +1270,12 @@ index 2857cd3..ca43ed5 100644
 +	// or is well into its field already, leaves the rest to the next frames;
 +	// such a tile shows a frame or a few later. One made before and changed
 +	// since (invalidatetile: the intro's video, a view screen) is made again
-+	// at once: left out, its frame showed nothing (the video flickered)
++	// at once: left out, its frame showed nothing (the video flickered). So is a
++	// 2D picture's (rotatesprite: ps2_tex_now): a screen drawn once, as the
++	// 3D Realms logo, stayed black when its frame was late
 +	if (!(pth->head.pic[PTHPIC_BASE] && pth->head.pic[PTHPIC_BASE]->glpic != 0)) {
 +		unsigned t0;
-+		if ((ps2_tex_time > PS2_TEX_BUDGET) || ps2_tex_late()) return 0;
++		if (!ps2_tex_now && ((ps2_tex_time > PS2_TEX_BUDGET) || ps2_tex_late())) return 0;
 +		t0 = ps2_count();
 +		if (!pt_load(pth)) return 0;
 +		ps2_tex_time += ps2_count() - t0;
