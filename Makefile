@@ -5,8 +5,8 @@
 #   make run             duke3d.elf in PCSX2 (in VM: through the kernel's EMU
 #                        build, MX_LOADER, interpreted) with the game data in
 #                        build/pcsx2-test/duke3d (DUKEDATA: a directory with
-#                        DUKE3D.GRP, copied there once) and gm.bnk, the music's
-#                        instruments (SF2=<General MIDI .sf2>)
+#                        DUKE3D.GRP, copied there once) and the music's
+#                        instruments: adlib.bnk (below) and gm.bnk (SF2=<General MIDI .sf2>)
 #
 # Polymost, Build's GL renderer, draws through libs/libgl; ps2/ has the base
 # layer (video, input, timer), the GL table and the sound driver. The upstream
@@ -20,7 +20,7 @@ MXGL     ?= $(PS2MAX)/libs/libgl
 LIBOUT   := $(PS2MAX)/build/games/duke3d
 OUT      ?= $(LIBOUT)
 # an MXOS program: in VM (ld/maxsdk-vm.ld), started by the kernel (apps/mxos)
-all: $(OUT)/duke3d.elf $(OUT)/gm.bnk
+all: $(OUT)/duke3d.elf $(OUT)/adlib.bnk $(OUT)/gm.bnk
 include $(MXGL)/mk/mxgl.mk
 include $(MAXSDK)/mk/maxsdk.mk
 MX_FAST_OBJS = $(MXGL_OBJS)
@@ -56,7 +56,7 @@ GAME     := game actors gamedef global menues player premap sector rts config os
             grpscan sounds version
 MACT     := util_lib file_lib control keyboard mouse mathutil scriplib animlib
 AUDIO    := asssys cd drivers driver_nosound midi music pitch
-PS2SRC   := ps2_layer ps2_gl ps2_posix ps2_audio ps2_fx ps2_softfp
+PS2SRC   := ps2_layer ps2_gl ps2_posix ps2_audio ps2_adlib ps2_fx ps2_softfp
 
 OBJS     := $(patsubst %,$(OUT)/jb/%.o,$(ENGINE)) $(patsubst %,$(OUT)/game/%.o,$(GAME)) \
             $(patsubst %,$(OUT)/mact/%.o,$(MACT)) $(patsubst %,$(OUT)/audio/%.o,$(AUDIO)) \
@@ -104,13 +104,13 @@ $(OUT)/duke3d.elf: $(OBJS) $(MXGL_OBJS) $(HLSL_OBJS) $(MX_LIB) $(MX_CRT0) $(MX_L
 
 # The store's package (ps2max32/store docs/index-format.md, "The package"):
 # duke3d/ with the program, its game.ini (ps2/game.ini: the GRP in
-# PS2MAX/DATA/duke3d) and the music's instruments (gm.bnk), no game data.
+# PS2MAX/DATA/duke3d) and the music's instruments (adlib.bnk, gm.bnk), no game data.
 # The CI releases it on a tag v*
 package: $(OUT)/duke3d-ps2max.zip
-$(OUT)/duke3d-ps2max.zip: $(OUT)/duke3d.elf $(HERE)/ps2/game.ini $(OUT)/gm.bnk
+$(OUT)/duke3d-ps2max.zip: $(OUT)/duke3d.elf $(HERE)/ps2/game.ini $(OUT)/adlib.bnk $(OUT)/gm.bnk
 	rm -rf $(OUT)/pkg && mkdir -p $(OUT)/pkg/duke3d
 	$(LLVM)/llvm-strip -o $(OUT)/pkg/duke3d/duke3d.elf $(OUT)/duke3d.elf
-	cp $(HERE)/ps2/game.ini $(OUT)/gm.bnk $(OUT)/pkg/duke3d/
+	cp $(HERE)/ps2/game.ini $(OUT)/adlib.bnk $(OUT)/gm.bnk $(OUT)/pkg/duke3d/
 	cd $(OUT)/pkg && python3 -c 'import sys, os, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); [z.write(os.path.join(d, f)) for d, _, fs in sorted(os.walk(sys.argv[2])) for f in sorted(fs)]; z.close()' $@ duke3d
 
 $(PICOLIBC_A):
@@ -132,6 +132,18 @@ $(OUT)/sf2bank: $(MAXSDK)/tools/sf2bank.c
 $(OUT)/gm.bnk: $(OUT)/sf2bank $(SF2)
 	$(OUT)/sf2bank -r 32000 $(SF2) $@
 
+# the AdLib instruments, as the DOS game played them on a Sound Blaster: Duke's
+# D3DTIMBR.TMB (the same in the shareware and the full game) recorded from an emulated
+# OPL3 by ps2/adlib/tmb2bank.c, adlib.bnk in the game's directory (the default, in the
+# sound menu's MUSIC TYPE). The TMB from DUKEGRP=<a DUKE3D.GRP>, or else from the
+# shareware 1.3D of ps2max32/gamedata's release (ps2/adlib/fetch-tmb.py)
+$(OUT)/tmb2bank: $(P)/adlib/tmb2bank.c $(P)/adlib/nuked/opl3.c $(P)/adlib/nuked/opl3.h
+	cc -O2 -o $@ $(P)/adlib/tmb2bank.c $(P)/adlib/nuked/opl3.c -lm
+$(OUT)/d3dtimbr.tmb:
+	python3 $(P)/adlib/fetch-tmb.py $(if $(DUKEGRP),--grp "$(DUKEGRP)") $@
+$(OUT)/adlib.bnk: $(OUT)/tmb2bank $(OUT)/d3dtimbr.tmb $(P)/adlib/zones.txt
+	$(OUT)/tmb2bank $(OUT)/d3dtimbr.tmb $(P)/adlib/zones.txt $@
+
 submodules:
 	git submodule update --init jfbuild jfmact jfaudiolib
 	ps2/patches.sh apply
@@ -139,9 +151,9 @@ submodules:
 # ---- running --------------------------------------------------------------------
 DUKEDATA ?= .
 RUNDIR   := $(PS2MAX)/build/pcsx2-test
-run: $(OUT)/duke3d.elf $(OUT)/gm.bnk
+run: $(OUT)/duke3d.elf $(OUT)/adlib.bnk $(OUT)/gm.bnk
 	@mkdir -p $(RUNDIR)/duke3d
-	cp $(OUT)/gm.bnk $(RUNDIR)/duke3d/gm.bnk
+	cp $(OUT)/adlib.bnk $(OUT)/gm.bnk $(RUNDIR)/duke3d/
 	@[ -f $(RUNDIR)/duke3d/duke3d.grp ] || cp -v "$(DUKEDATA)/DUKE3D.GRP" $(RUNDIR)/duke3d/duke3d.grp
 	cp $(OUT)/duke3d.elf $(RUNDIR)/duke3d.elf && echo "host:duke3d.elf" > $(RUNDIR)/mxload.txt
 	PCSX2_EE=interp $(PCSX2_RUN) $(MX_LOADER) $(or $(TIMEOUT),1800)

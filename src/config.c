@@ -44,6 +44,9 @@ int32 FXVolume;
 int32 MusicVolume;
 int32 SoundToggle;
 int32 MusicToggle;
+#ifdef __PS2__
+int32 MusicAdLib; // the music: 1 AdLib, as on a Sound Blaster; 0 General MIDI (ps2/ps2_audio.c)
+#endif
 int32 VoiceToggle;
 int32 AmbienceToggle;
 int32 NumVoices;
@@ -211,6 +214,9 @@ void CONFIG_SetDefaults( void )
     MixRate = 44100;
     SoundToggle = 1;
     MusicToggle = 1;
+#ifdef __PS2__
+    MusicAdLib = 1;
+#endif
     VoiceToggle = 1;
     AmbienceToggle = 1;
     FXVolume = 220;
@@ -674,6 +680,9 @@ int32 CONFIG_ReadSetup( void )
     SCRIPT_GetNumber( scripthandle, "Sound Setup", "MusicVolume",&MusicVolume);
     SCRIPT_GetNumber( scripthandle, "Sound Setup", "SoundToggle",&SoundToggle);
     SCRIPT_GetNumber( scripthandle, "Sound Setup", "MusicToggle",&MusicToggle);
+#ifdef __PS2__
+    SCRIPT_GetNumber( scripthandle, "Sound Setup", "MusicAdLib",&MusicAdLib);
+#endif
     SCRIPT_GetNumber( scripthandle, "Sound Setup", "VoiceToggle",&VoiceToggle);
     SCRIPT_GetNumber( scripthandle, "Sound Setup", "AmbienceToggle",&AmbienceToggle);
     SCRIPT_GetNumber( scripthandle, "Sound Setup", "NumVoices",&NumVoices);
@@ -762,6 +771,9 @@ void CONFIG_WriteSetup( void )
     SCRIPT_PutNumber( scripthandle, "Sound Setup", "VoiceToggle",VoiceToggle,false,false);
     SCRIPT_PutNumber( scripthandle, "Sound Setup", "AmbienceToggle",AmbienceToggle,false,false);
     SCRIPT_PutNumber( scripthandle, "Sound Setup", "MusicToggle",MusicToggle,false,false);
+#ifdef __PS2__
+    SCRIPT_PutNumber( scripthandle, "Sound Setup", "MusicAdLib",MusicAdLib,false,false);
+#endif
     SCRIPT_PutNumber( scripthandle, "Sound Setup", "NumVoices", NumVoices, false, false);
     SCRIPT_PutNumber( scripthandle, "Sound Setup", "NumChannels", NumChannels, false, false);
     SCRIPT_PutNumber( scripthandle, "Sound Setup", "NumBits", NumBits, false, false);

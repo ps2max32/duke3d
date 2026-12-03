@@ -505,6 +505,9 @@ extern char skill_names[5][33];
 extern char level_file_names[44][128];
 
 extern int32 SoundToggle,MusicToggle;
+#ifdef __PS2__
+extern int32 MusicAdLib;
+#endif
 extern short last_threehundred,lastsavedpos;
 extern unsigned char restorepalette;
 

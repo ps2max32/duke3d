@@ -3321,7 +3321,11 @@ if (!VOLUMEALL) {
             menutext(320>>1,24,0,0,"SOUNDS");
             onbar = ( probey == 2 || probey == 3 );
 
+#ifdef __PS2__
+            x = probekeys(c,50,16,8,(int[]){sc_S, sc_M, sc_O, sc_U, sc_D, sc_A, sc_F, sc_T, 0});
+#else
             x = probekeys(c,50,16,7,(int[]){sc_S, sc_M, sc_O, sc_U, sc_D, sc_A, sc_F, 0});
+#endif
             switch(x)
             {
                 case -1:
@@ -3375,6 +3379,23 @@ if (!VOLUMEALL) {
                     }
                     onbar = 0;
                     break;
+#ifdef __PS2__
+                case 7: // the music's instruments: the AdLib's, or General MIDI's
+                    if(MusicDevice >= 0)
+                    {
+                        int PS2Drv_Music_Init(void);
+                        MusicAdLib = 1-MusicAdLib;
+                        PS2Drv_Music_Init();
+                        if(MusicToggle && numplayers < 2)
+                        {
+                            if(ud.recstat != 2 && ps[myconnectindex].gm&MODE_GAME)
+                                playmusic(&music_fn[0][music_select][0]);
+                            else playmusic(&env_music_fn[0][0]);
+                        }
+                    }
+                    onbar = 0;
+                    break;
+#endif
                 default:
                     onbar = 1;
                     break;
@@ -3424,6 +3445,10 @@ if (!VOLUMEALL) {
 
             if(ReverseStereo) menutext(c+160+40,50+16+16+16+16+16+16,0,(FXDevice<0)||SoundToggle==0,"ON");
             else menutext(c+160+40,50+16+16+16+16+16+16,0,(FXDevice<0)||SoundToggle==0,"OFF");
+#ifdef __PS2__
+            menutext(c,50+16*7,SHX(-9),(MusicDevice<0),"MUSIC TYPE");
+            menutext(c+160+40,50+16*7,0,(MusicDevice<0),MusicAdLib ? "ADLIB" : "MIDI");
+#endif
 
 
             break;
